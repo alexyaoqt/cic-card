@@ -125,30 +125,28 @@
         return values;
     }
 
-    // 基于 UTC+8 月、日、小时（24小时制）的 6 位动态验证码算法
+    // 基于 UTC+8 月、日、小时（24小时制）的 6 位动态验证码算法（全链路无符号 32 位整数）
     function generateVerificationCode(month, day, hour) {
-        // 1. 非线性交叉项 + 质数权重 + 固定盐值构造 32 位初始种子
+        // 1. 非线性交叉项 + 质数权重 + 固定盐值构造 32 位无符号初始种子
         let x = (
-            month * 7919 +
-            day * 3571 +
-            hour * 1237 +
-            month * day * 97 +
-            day * hour * 53 +
-            month * hour * 29 +
+            7919 * month +
+            3571 * day +
+            1237 * hour +
+            97 * month * day +
+            53 * day * hour +
+            29 * month * hour +
             0x5A3C9E1B
         ) >>> 0;
 
         // 2. 第一轮雪崩混合（高位异或折返 + 32 位质数乘法）
-        x ^= x >>> 16;
-        x = Math.imul(x, 0x85EBCA6B) >>> 0;
+        x = Math.imul(x ^ (x >>> 16), 0x85EBCA6B) >>> 0;
 
         // 3. 第二轮：月/日/时位移二次注入扰动 + 质数乘法
-        x ^= (((month << 21) ^ (day << 11) ^ (hour << 3) ^ 0xC2B2AE35) >>> 0);
-        x ^= x >>> 13;
-        x = Math.imul(x, 0x27D4EB2D) >>> 0;
+        x = (x ^ ((month << 21) ^ (day << 11) ^ (hour << 3) ^ 0xC2B2AE35)) >>> 0;
+        x = Math.imul(x ^ (x >>> 13), 0x27D4EB2D) >>> 0;
 
-        // 4. 终轮高位折返混合，取模 1000000 补足 6 位
-        x ^= x >>> 16;
+        // 4. 终轮高位折返混合，强制无符号后取模 1000000 补足 6 位
+        x = (x ^ (x >>> 16)) >>> 0;
         return String(x % 1000000).padStart(6, '0');
     }
 
