@@ -57,12 +57,12 @@
         }
         .pin-input {
             box-sizing: border-box;
-            width: 100%;
+            width: calc(100% - 20px);
             padding: 10px;
             border: 1px solid #ddd;
             border-radius: 5px;
             font-size: 16px;
-            letter-spacing: 0.25em;
+            letter-spacing: 0.2em;
             text-align: center;
         }
         button:hover { background-color: #0056b3; }
@@ -94,10 +94,10 @@
         </div>
 
         <div class="choice-group">
-            <label class="choice-label" for="pinInput">四位验证码：</label>
+            <label class="choice-label" for="pinInput">六位验证码：</label>
             <input class="pin-input" id="pinInput" type="password"
-                   inputmode="numeric" maxlength="4" pattern="[0-9]{4}"
-                   autocomplete="off" placeholder="请输入验证码">
+                   inputmode="numeric" maxlength="6" pattern="[0-9]{6}"
+                   autocomplete="off" placeholder="请输入6位验证码">
         </div>
 
         <button onclick="startJourney()">生成卡片</button>
@@ -109,54 +109,77 @@
             timeZone: 'Asia/Shanghai',
             year: 'numeric',
             month: 'numeric',
-            day: 'numeric'
+            day: 'numeric',
+            hour: 'numeric',
+            hourCycle: 'h23'
         }).formatToParts(new Date());
         const values = {};
         for (const part of parts) {
-            if (part.type === 'year' || part.type === 'month' || part.type === 'day') {
+            if (part.type === 'year' || part.type === 'month' || part.type === 'day' || part.type === 'hour') {
                 values[part.type] = Number(part.value);
             }
         }
+        if (values.hour === 24) {
+            values.hour = 0;
+        }
         return values;
     }
-        function startJourney() {
-            // 前两位：北京时间（UTC+8）的月份 × 3。
-            // 后两位： (日期 × 7 + 月份 × 11 + 固定密钥 62) mod 100。
-            // 例如 11 月 8 日：前两位 33，后两位 39，PIN 为 3339。
-            var today = getChinaDateParts();
-            var month = today.month;
-            var day = today.day;
 
-            var monthPart = String(month * 3).padStart(2, '0');
-            var suffixValue = (day * 7 + month * 11 + 62) % 100;
-            var suffixPart = String(suffixValue).padStart(2, '0');
+    // 基于 UTC+8 月、日、小时（24小时制）的 6 位动态验证码算法
+    function generateVerificationCode(month, day, hour) {
+        // 1. 非线性交叉项 + 质数权重 + 固定盐值构造 32 位初始种子
+        let x = (
+            month * 7919 +
+            day * 3571 +
+            hour * 1237 +
+            month * day * 97 +
+            day * hour * 53 +
+            month * hour * 29 +
+            0x5A3C9E1B
+        ) >>> 0;
 
-            var expectedPin = monthPart + suffixPart;
-            var enteredPin = document.getElementById('pinInput').value;
+        // 2. 第一轮雪崩混合（高位异或折返 + 32 位质数乘法）
+        x ^= x >>> 16;
+        x = Math.imul(x, 0x85EBCA6B) >>> 0;
 
-            // 验证失败直接结束，不保存数据，不跳转。
-            if (enteredPin !== expectedPin) {
-                return;
-            }
+        // 3. 第二轮：月/日/时位移二次注入扰动 + 质数乘法
+        x ^= (((month << 21) ^ (day << 11) ^ (hour << 3) ^ 0xC2B2AE35) >>> 0);
+        x ^= x >>> 13;
+        x = Math.imul(x, 0x27D4EB2D) >>> 0;
 
-            var gender = document.querySelector('input[name="gender"]:checked').value;
-            var teacher = document.getElementById('teacherSelect').value;
-            var grade = document.querySelector('input[name="grade"]:checked').value;
+        // 4. 终轮高位折返混合，取模 1000000 补足 6 位
+        x ^= x >>> 16;
+        return String(x % 1000000).padStart(6, '0');
+    }
 
-            sessionStorage.setItem('mySavedGender', gender);
-            sessionStorage.setItem('mySavedTeacher', teacher);
-            sessionStorage.setItem('mySavedGrade', grade);
+    function startJourney() {
+        var now = getChinaDateParts();
+        var expectedPin = generateVerificationCode(now.month, now.day, now.hour);
+        var enteredPin = document.getElementById('pinInput').value.trim();
 
-            // XX 为 01-20 的随机两位整数。
-            var randomNumber = Math.floor(Math.random() * 20) + 1;
-            var randomSuffix = String(randomNumber).padStart(2, '0');
-
-            // 11年级使用 JQ2201XX；12年级使用 JQ2103XX。
-            var codePrefix = grade === '11年级' ? 'JQ2201' : 'JQ2103';
-            sessionStorage.setItem('mySavedStudentCode', '[' + codePrefix + randomSuffix + ']');
-
-            window.location.href = 'card.html';
+        // 验证失败直接结束，不保存数据，不跳转。
+        if (enteredPin !== expectedPin) {
+            return;
         }
+
+        var gender = document.querySelector('input[name="gender"]:checked').value;
+        var teacher = document.getElementById('teacherSelect').value;
+        var grade = document.querySelector('input[name="grade"]:checked').value;
+
+        sessionStorage.setItem('mySavedGender', gender);
+        sessionStorage.setItem('mySavedTeacher', teacher);
+        sessionStorage.setItem('mySavedGrade', grade);
+
+        // XX 为 01-20 的随机两位整数。
+        var randomNumber = Math.floor(Math.random() * 20) + 1;
+        var randomSuffix = String(randomNumber).padStart(2, '0');
+
+        // 11年级使用 JQ2201XX；12年级使用 JQ2103XX。
+        var codePrefix = grade === '11年级' ? 'JQ2201' : 'JQ2103';
+        sessionStorage.setItem('mySavedStudentCode', '[' + codePrefix + randomSuffix + ']');
+
+        window.location.href = 'card.html';
+    }
     </script>
 </body>
 </html>
